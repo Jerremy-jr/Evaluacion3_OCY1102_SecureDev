@@ -42,14 +42,15 @@ pipeline {
 
         stage('4. Pruebas DAST (OWASP ZAP)') {
             steps {
-                echo 'Ejecutando escaneo automatizado de seguridad con OWASP ZAP...'
+                echo 'Ejecutando escaneo DAST rapido con OWASP ZAP...'
                 sh '''
                     mkdir -p zap-reports
                     chmod 777 zap-reports
                     HOST_IP=$(hostname -I | awk '{print $1}')
-                    docker run --rm -v $(pwd)/zap-reports:/zap/wrk/:rw \
+                    docker run --rm -m 1g -v $(pwd)/zap-reports:/zap/wrk/:rw \
                         ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
                         -t http://${HOST_IP}:${APP_PORT} \
+                        -m 1 \
                         -r zap_report.html || true
                 '''
             }
