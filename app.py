@@ -1,45 +1,42 @@
-from flask import Flask, request, render_template_string
+import os
 import sqlite3
+from flask import Flask, request
+from markupsafe import escape
 
 app = Flask(__name__)
-# VULNERABILIDAD 1: Credencial/Clave secreta hardcodeada
-app.secret_key = "super_secreto_hardcodeado_123"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", os.urandom(24))
 
 def init_db():
     conn = sqlite3.connect("users.db")
-    c = conn.cursor()
-    c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT, role TEXT)")
-    c.execute("DELETE FROM users")
-    c.execute("INSERT INTO users (username, role) VALUES ('admin', 'administrator'), ('jeremy', 'developer')")
+    cursor = conn.cursor()
+    cursor.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT, role TEXT)")
+    cursor.execute("INSERT OR IGNORE INTO users (id, username, role) VALUES (1, 'admin', 'administrator')")
     conn.commit()
     conn.close()
 
+@app.after_request
+def set_security_headers(response):
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
 @app.route("/")
 def index():
-    # VULNERABILIDAD 2: Cross-Site Scripting (XSS) Reflejado por concatenación directa
-    name = request.args.get("user", "Invitado")
-    html = f"""
-    <h1>Portal SecureDev - Bienvenido {name}</h1>
-    <form action="/search" method="get">
-        <input type="text" name="username" placeholder="Buscar usuario">
-        <button type="submit">Buscar</button>
-    </form>
-    """
-    return render_template_string(html)
+    return "<h1>SecureDev App - Version Mitigada (OCY1102)</h1>"
 
-@app.route("/search")
-def search():
+@app.route("/user")
+def get_user():
     username = request.args.get("username", "")
     conn = sqlite3.connect("users.db")
-    c = conn.cursor()
-    # VULNERABILIDAD 3: SQL Injection por concatenación de string
-    query = f"SELECT username, role FROM users WHERE username = '{username}'"
-    c.execute(query)
-    rows = c.fetchall()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, username, role FROM users WHERE username = ?", (username,))
+    row = cursor.fetchone()
     conn.close()
-    return {"resultados": rows}
+    if row:
+        return f"Usuario encontrado: {escape(row[1])} (Rol: {escape(row[2])})"
+    return "Usuario no encontrado", 404
 
 if __name__ == "__main__":
     init_db()
-    # VULNERABILIDAD 4: Modo debug activo y exposición en todas las interfaces
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=False)

@@ -18,13 +18,17 @@ pipeline {
             steps {
                 echo 'Ejecutando analisis estatico de codigo (Bandit) y auditoria de dependencias...'
                 sh '''
-                    docker run --rm -v $(pwd):/code python:3.10-slim bash -c "
+                    docker rm -f sast-scanner || true
+                    docker create --name sast-scanner python:3.10-slim bash -c "
                         pip install -q bandit pip-audit &&
                         echo '=== REPORTE BANDIT (SAST) ===' &&
-                        bandit -r /code/app.py || true &&
+                        bandit -r /code/app.py &&
                         echo '=== REPORTE PIP-AUDIT ===' &&
-                        pip-audit -r /code/requirements.txt || true
+                        pip-audit -r /code/requirements.txt
                     "
+                    docker cp . sast-scanner:/code
+                    docker start -a sast-scanner
+                    docker rm -f sast-scanner || true
                 '''
             }
         }
@@ -44,22 +48,13 @@ pipeline {
             steps {
                 echo 'Ejecutando escaneo DAST rapido con OWASP ZAP...'
                 sh '''
-                    mkdir -p zap-reports
-                    chmod 777 zap-reports
                     HOST_IP=$(hostname -I | awk '{print $1}')
-                    docker run --rm -m 1g -v $(pwd)/zap-reports:/zap/wrk/:rw \
+                    docker run --rm -m 1g \
                         ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
                         -t http://${HOST_IP}:${APP_PORT} \
-                        -m 1 \
-                        -r zap_report.html || true
+                        -m 1 || true
                 '''
             }
-        }
-    }
-
-    post {
-        always {
-            archiveArtifacts artifacts: 'zap-reports/zap_report.html', allowEmptyArchive: true
         }
     }
 }
